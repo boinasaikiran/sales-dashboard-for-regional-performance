@@ -1,0 +1,94 @@
+"""
+generate_data.py
+================
+Generates 3 realistic sales-related CSV datasets:
+  1. sales.csv        — 25,000+ transaction rows
+  2. products.csv     — product master table
+  3. returns.csv      — return transactions
+"""
+
+import pandas as pd
+import numpy as np
+import random
+from datetime import datetime, timedelta
+
+np.random.seed(42)
+random.seed(42)
+
+# ── CONFIG ──────────────────────────────────────────
+REGIONS      = ["North", "South", "East", "West", "Central"]
+CATEGORIES   = ["Electronics", "Clothing", "Furniture", "Grocery", "Sports"]
+MONTHS       = pd.date_range("2024-01-01", "2024-12-31", freq="D")
+
+# ── 1. PRODUCTS TABLE ────────────────────────────────
+products = []
+product_id = 1
+for cat in CATEGORIES:
+    for i in range(1, 21):           # 20 products per category = 100 total
+        products.append({
+            "product_id":   f"P{product_id:03d}",
+            "product_name": f"{cat} Item {i}",
+            "category":     cat,
+            "unit_price":   round(random.uniform(50, 5000), 2),
+            "cost_price":   round(random.uniform(30, 3000), 2),
+        })
+        product_id += 1
+
+products_df = pd.DataFrame(products)
+products_df.to_csv("products.csv", index=False)
+print(f"✅ products.csv — {len(products_df)} rows")
+
+# ── 2. SALES TABLE ───────────────────────────────────
+# Festival months get a boost; South region dips post-festival
+def get_multiplier(month, region):
+    if month in [10, 11]:            # Oct–Nov festival season
+        return 2.2
+    if month == 12 and region == "South":   # post-festival drop
+        return 0.6
+    return 1.0
+
+sales = []
+sale_id = 1
+for _ in range(25200):
+    date   = random.choice(MONTHS)
+    region = random.choice(REGIONS)
+    prod   = products_df.sample(1).iloc[0]
+    qty    = random.randint(1, 15)
+    mult   = get_multiplier(date.month, region)
+    revenue = round(float(prod["unit_price"]) * qty * mult * random.uniform(0.85, 1.15), 2)
+
+    sales.append({
+        "sale_id":    f"S{sale_id:05d}",
+        "date":       date.strftime("%Y-%m-%d"),
+        "month":      date.strftime("%B"),
+        "quarter":    f"Q{(date.month - 1)//3 + 1}",
+        "region":     region,
+        "product_id": prod["product_id"],
+        "category":   prod["category"],
+        "quantity":   qty,
+        "revenue":    revenue,
+        "salesperson": f"SP{random.randint(1, 50):03d}",
+    })
+    sale_id += 1
+
+sales_df = pd.DataFrame(sales)
+sales_df.to_csv("sales.csv", index=False)
+print(f"✅ sales.csv    — {len(sales_df)} rows")
+
+# ── 3. RETURNS TABLE ─────────────────────────────────
+# ~5% of sales are returned
+return_sample = sales_df.sample(frac=0.05, random_state=7).copy()
+return_sample["return_id"]     = [f"R{i:04d}" for i in range(1, len(return_sample)+1)]
+return_sample["return_reason"] = np.random.choice(
+    ["Defective", "Wrong Item", "Not as Described", "Changed Mind", "Duplicate Order"],
+    size=len(return_sample)
+)
+return_sample["return_date"] = pd.to_datetime(return_sample["date"]) + \
+                                pd.to_timedelta(np.random.randint(1, 15, size=len(return_sample)), unit="d")
+return_sample["return_date"]  = return_sample["return_date"].dt.strftime("%Y-%m-%d")
+
+returns_df = return_sample[["return_id", "sale_id", "return_date", "region",
+                              "product_id", "category", "revenue", "return_reason"]]
+returns_df.to_csv("returns.csv", index=False)
+print(f"✅ returns.csv  — {len(returns_df)} rows")
+print("\nAll datasets generated successfully.")
